@@ -27,6 +27,7 @@ export type List = {
   invitation?: string;
   history?: Closure[];
   syncedName?: string;
+  budget?: number | null;
   color?: ListColor;
   aisles?: Product["category"][];
 };
@@ -66,13 +67,16 @@ export function readPrice(raw: string) {
   return NaN;
 }
 
-function subtotalInCents(quantity: number, price: number) {
-  const mills = Math.round(quantity * 1000);
+export const priceUsesQuantity = (unit: Item["unit"]) => unit === "un" || unit === "paquete";
+
+function subtotalInCents(item: Pick<Item, "quantity" | "unit">, price: number) {
   const cents = Math.round(price * 100);
+  if (!priceUsesQuantity(item.unit)) return cents;
+  const mills = Math.round(item.quantity * 1000);
   return Math.floor(mills / 1000) * cents + Math.round((mills % 1000) * cents / 1000);
 }
 
-export const subtotal = (quantity: number, price: number) => subtotalInCents(quantity, price) / 100;
+export const subtotal = (item: Pick<Item, "quantity" | "unit">, price: number) => subtotalInCents(item, price) / 100;
 
 export type StoreTotal = { store: string; covered: number; total: number };
 
@@ -90,7 +94,7 @@ export function compareStores(items: Item[]): { products: number; stores: StoreT
     for (const [key, quote] of prices) {
       const current = byStore.get(key) ?? { store: quote.store, covered: 0, total: 0 };
       current.covered += 1;
-      current.total += subtotalInCents(item.quantity, quote.amount);
+      current.total += subtotalInCents(item, quote.amount);
       byStore.set(key, current);
     }
   }
@@ -115,8 +119,8 @@ export function marketTotals(items: Item[]): Totals {
     if (item.asleep) continue;
     const estimate = itemPrice(item, "estimated");
     const actual = item.checked ? itemPrice(item, "paid") : null;
-    if (estimate !== null) estimated = (estimated ?? 0) + subtotalInCents(item.quantity, estimate);
-    if (actual !== null) paid = (paid ?? 0) + subtotalInCents(item.quantity, actual);
+    if (estimate !== null) estimated = (estimated ?? 0) + subtotalInCents(item, estimate);
+    if (actual !== null) paid = (paid ?? 0) + subtotalInCents(item, actual);
   }
   return { estimated: estimated === null ? null : estimated / 100, paid: paid === null ? null : paid / 100 };
 }

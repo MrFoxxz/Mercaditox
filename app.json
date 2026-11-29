@@ -3,13 +3,13 @@
     "name": "Mercaditox",
     "slug": "mercaditox",
     "scheme": "mercaditox",
-    "version": "0.2.7",
+    "version": "0.2.12",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#151210",
     "icon": "./assets/icon.png",
     "android": {
       "package": "com.mercaditox.app",
-      "versionCode": 9,
+      "versionCode": 14,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#271B15"

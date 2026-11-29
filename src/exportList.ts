@@ -1,4 +1,5 @@
 import { printToFileAsync } from "expo-print";
+import { File, Paths } from "expo-file-system";
 import { isAvailableAsync, shareAsync } from "expo-sharing";
 import { Linking, Share } from "react-native";
 import { formatQuantity, type Item } from "./shopping";
@@ -6,12 +7,13 @@ import { formatQuantity, type Item } from "./shopping";
 type ExportItem = Pick<Item, "name" | "quantity" | "unit">;
 
 const amount = (item: ExportItem) => formatQuantity(item.quantity) + " " + item.unit;
+const invitation = "Descarga Mercaditox para organizar y compartir tus compras.";
 const escapeHtml = (value: string) =>
   value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 export async function shareListText(name: string, products: ExportItem[]) {
   const message = [name, "", ...products.map((item) => "• " + item.name + " — " + amount(item)),
-    "", "Descarga Mercaditox para organizar y compartir tus compras."].join("\n");
+    "", invitation].join("\n");
   try {
     await Linking.openURL("whatsapp://send?text=" + encodeURIComponent(message));
   } catch {
@@ -33,9 +35,15 @@ export async function shareListPdf(name: string, products: ExportItem[]) {
     th, td { padding: 7px 8px; text-align: left; border-bottom: 1px solid #e8ded8; }
     td:first-child { overflow-wrap: anywhere; }
     td:last-child { white-space: nowrap; width: 25%; }
+    footer { margin-top: 18px; color: #544337; break-inside: avoid; }
     </style></head><body><h1>${escapeHtml(name)}</h1>
     <table><thead><tr><th>Producto</th><th>Cantidad</th></tr></thead><tbody>${rows}</tbody></table>
-    </body></html>`;
+    <footer>${invitation}</footer></body></html>`;
   const { uri } = await printToFileAsync({ html });
-  await shareAsync(uri, { dialogTitle: "Enviar lista de Mercaditox", mimeType: "application/pdf", UTI: "com.adobe.pdf" });
+  const date = new Date();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  const named = new File(Paths.cache, "Tu Mercaditox " + month + "-" + day + ".pdf");
+  await new File(uri).move(named, { overwrite: true });
+  await shareAsync(named.uri, { dialogTitle: "Enviar lista de Mercaditox", mimeType: "application/pdf", UTI: "com.adobe.pdf" });
 }

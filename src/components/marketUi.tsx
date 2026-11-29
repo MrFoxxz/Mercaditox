@@ -17,6 +17,10 @@ export const art = {
   search: require("../../assets/mascot/foxlupa.png"),
   shop: require("../../assets/mascot/foxcompras.png"),
   done: require("../../assets/mascot/foxcheckgreen.png"),
+  chef: require("../../assets/mascot/foxchef.png"),
+  heart: require("../../assets/mascot/foxhearth.png"),
+  share: require("../../assets/mascot/foxpulgararriba.png"),
+  offline: require("../../assets/mascot/foxslepep.png"),
 };
 export const ListTint = createContext<(typeof listColors)[keyof typeof listColors]>(listColors.naranja);
 
@@ -41,6 +45,18 @@ export function Trash() {
 
 export function Brand() {
   return <Image source={wordmark} resizeMode="contain" style={styles.brand} accessibilityLabel="Mercaditox" accessible />;
+}
+
+export function OfflineBadge({ shared = false }: { shared?: boolean }) {
+  const tint = useContext(ListTint);
+  return <View style={[styles.offlineBadge, { backgroundColor: tint.surface, borderColor: tint.border }]}
+    accessibilityLiveRegion="polite">
+    <Image source={art.offline} resizeMode="contain" style={styles.offlineFox} accessible={false} />
+    <View style={styles.offlineCopy}>
+      <Text style={styles.offlineLabel}>Sin conexión</Text>
+      {shared ? <Text style={styles.offlineDetail}>La lista se sincroniza al volver internet.</Text> : null}
+    </View>
+  </View>;
 }
 
 export function Heading({ children, small }: { children: ReactNode; small?: boolean }) {
@@ -75,14 +91,21 @@ export function Field({ label, ...input }: TextInputProps & { label: string }) {
 export const styles = StyleSheet.create({
   chevron: { width: 9, height: 9, borderBottomWidth: 2, borderRightWidth: 2, borderColor: theme.colors.accent, transform: [{ rotate: "45deg" }], marginBottom: 4 },
   chevronUp: { transform: [{ rotate: "225deg" }], marginBottom: 0, marginTop: 4 },
-  eye: { width: 19, height: 12, borderWidth: 1.5, borderColor: theme.colors.accent, borderRadius: 14, alignItems: "center", justifyContent: "center" },
-  pupil: { width: 5, height: 5, borderRadius: 3, backgroundColor: theme.colors.accent },
+  eye: { width: 21, height: 16, borderWidth: 1.7, borderColor: theme.colors.accent, borderRadius: 10, borderTopLeftRadius: 14,
+    borderBottomRightRadius: 14, alignItems: "center", justifyContent: "center" },
+  pupil: { width: 7, height: 7, borderRadius: 4, borderWidth: 1.6, borderColor: theme.colors.accent },
   eyeSlash: { position: "absolute", width: 22, height: 2, borderRadius: 1, backgroundColor: theme.colors.accent, transform: [{ rotate: "-35deg" }] },
-  trash: { width: 18, height: 19, alignItems: "center", justifyContent: "center", gap: 1 },
+  trash: { width: 18, height: 19, alignSelf: "center", alignItems: "center", justifyContent: "center", gap: 1 },
   trashHandle: { width: 6, height: 2, backgroundColor: theme.colors.danger, borderRadius: 1 },
   trashLid: { width: 15, height: 2, backgroundColor: theme.colors.danger, borderRadius: 1 },
   trashBin: { width: 12, height: 11, borderColor: theme.colors.danger, borderWidth: 1.5, borderTopWidth: 0, borderBottomLeftRadius: 3, borderBottomRightRadius: 3 },
   brand: { width: 157, height: 53 },
+  offlineBadge: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 5, paddingLeft: 5, paddingRight: 10,
+    borderWidth: 1, borderRadius: 10, minHeight: 30, paddingVertical: 2, maxWidth: "100%" },
+  offlineFox: { width: 31, height: 29 },
+  offlineCopy: { flexShrink: 1 },
+  offlineLabel: { color: theme.colors.text, fontSize: 12, fontWeight: "600" },
+  offlineDetail: { color: theme.colors.muted, fontSize: 11 },
   heading: { color: theme.colors.text, fontSize: 31, letterSpacing: -0.8 },
   smallHeading: { fontSize: 23, letterSpacing: -0.35 },
   display: { fontFamily: theme.font.display },

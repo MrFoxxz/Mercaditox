@@ -2,22 +2,27 @@
 
 App Android para organizar listas de compras en español. Tiene un catálogo precargado, listas guardadas en el celular y sincronización opcional con Firebase. La interfaz usa fondos oscuros y los PNG de marca en `assets/`. Los colores están en `src/theme.ts` y el icono y el arranque se configuran en `app.json`.
 
+[Descargas para Android](https://github.com/MrFoxxz/Mercaditox/releases) · [Guía completa de uso](docs/guia-de-uso.md)
+
 ## Prueba en un celular Android
 
-Instala `dist/Mercaditox-0.2.7-prueba.apk` encima de la 0.2.6, que usa el mismo certificado FFoxx. Si aún usas la 0.2.5 o una versión anterior, Android requiere una instalación nueva por el cambio de certificado. Al desinstalar, se borran los datos locales del teléfono.
+Descarga e instala **Mercaditox-0.2.12-prueba.apk** desde la versión publicada. Puedes actualizar desde la 0.2.6 o posterior con el mismo certificado FFoxx. Si usas la 0.2.5 o una versión anterior, Android requiere una instalación nueva por el cambio de certificado. Al desinstalar, se borran los datos locales del teléfono.
 
 - [ ] Comprueba el icono del zorro, el nuevo texto de marca y el fondo oscuro.
 - [ ] Al iniciar, guarda tu nombre. En **Mis listas → Mi perfil** puedes cambiarlo.
 - [ ] En **Mis listas**, crea una lista. Usa **⋯** para cambiarle el nombre o eliminarla con confirmación.
-- [ ] En **+ Producto**, filtra por Verduras o Ferretería. Busca «palta», «cambur» y «frutilla». Deben aparecer Aguacate, Banano y Fresa.
+- [ ] En **+ Producto**, revisa las páginas de 20 resultados en **Todos** y al elegir una categoría. Busca «palta», «cambur» y «frutilla». Deben aparecer Aguacate, Banano y Fresa. Busca Bebida de avena en Bebidas y en Vegano.
 - [ ] Usa **Buscar en esta lista** para filtrar los productos visibles de la lista activa. Toca un producto y cambia la categoría desde el selector desplegable.
 - [ ] En **Modo compra**, toca cualquier parte de la fila para marcarla. Los totales quedan fijos abajo. Prueba **Deshacer**, el icono **+** para agregar y la flecha para volver a los controles de organización.
-- [ ] Cambia la cantidad con **−** o **+** en una fila. El subtotal y los totales deben seguir la cantidad. Para una cantidad fraccionaria, puedes abrir el detalle.
+- [ ] Abre el carrito flotante, comprueba cantidades, notas y total, y usa **Volver a pendientes**. Con el mismo precio de $5, 3 unidades deben sumar $15 y 100 g deben sumar $5.
+- [ ] Abre y cierra una categoría en ambas vistas y comprueba el contador. Fija un presupuesto, marca un producto con precio pagado y comprueba que disminuye el saldo. Si el estimado excede el límite, debe aparecer un aviso.
+- [ ] Cambia la cantidad con **−** o **+**. La app multiplica el precio únicamente en **un** y **paquete**. En cantidades medidas, revisa el importe total al cambiar la cantidad. Para una fracción, abre el detalle.
 - [ ] En **Comparar tiendas**, guarda precios para al menos dos tiendas, dejando un producto sin precio en una de ellas. Comprueba que esa tienda muestra cobertura parcial y un subtotal.
 - [ ] En el catálogo, toca **Seleccionar varios**, marca productos de dos filtros distintos y toca **Agregar selección**. Los productos que ya estaban en la lista deben verse deshabilitados.
 - [ ] Cambia el color en **Mis listas → ⋯** y comprueba que se distingue al cambiar de lista. Una vez que haya dos listas, desaparece el botón para crear otra.
 - [ ] Despliega el encabezado, abre **Ordenar pasillos** y mueve una categoría. Comprueba el nuevo orden en **Modo compra**.
 - [ ] Usa la papelera para sacar un producto. Abre **Exportar lista** y comprueba que el PDF y el texto muestran los productos visibles con su cantidad.
+- [ ] Comprueba que el PDF se llama **Tu Mercaditox MM-DD.pdf** y trae la invitación a descargar la app. En una lista de prueba compartida, quita a un miembro desde **Compartir** con el teléfono del dueño y comprueba que pierde el acceso desde el segundo teléfono.
 - [ ] Abre la guía desde **?** junto al botón **Mis listas**. Los nombres para futuras capturas están en `tutorial-capturas/README.md`.
 - [ ] Marca un producto como comprado, crea un producto propio y elimina un producto confirmando el aviso.
 - [ ] Marca la estrella de un producto. En **Favoritos**, agrégalo una vez y comprueba que se atenúa y aparece **Ya está en la lista**. Cambia la cantidad desde la lista.
@@ -26,12 +31,13 @@ Instala `dist/Mercaditox-0.2.7-prueba.apk` encima de la 0.2.6, que usa el mismo 
 - [ ] Despliega el encabezado con la flecha, toca **Cerrar mercado** y agrega una nota. Abre **Historial** y comprueba la fecha, el estimado, el pagado y la nota. Los productos deben volver a Pendientes, incluidos los ocultos.
 - [ ] En una lista compartida, arrastra hacia abajo desde el inicio de la pantalla o toca el icono junto a **Compartir** para refrescar. Confirma que el aviso de actualización aparece al recibir los datos del servidor.
 - [ ] Cierra la aplicación, activa modo avión y vuelve a abrirla. Las listas y sus cambios deben seguir disponibles en ese celular.
+- [ ] Abre una lista compartida con internet y activa modo avión. Comprueba que aparece el zorro dormido, que puedes marcar un producto y que las acciones de invitación y cierre compartido aparecen deshabilitadas. Al recuperar la conexión, verifica que el otro teléfono recibe el cambio.
 
 Si algo falla, anota el paso, el modelo del teléfono y la versión de Android, y adjunta una captura.
 
 ## Catálogo y guardado
 
-La app consulta un documento de catálogo al abrir **Catálogo** y conserva una copia durante 24 horas. Desde la versión 0.2.3 se usa `catalog/v2`. La 0.2.4 reconoce los nombres regionales definidos en el campo opcional `aliases`. La versión 0.2.2 usa `catalog/default`, con los mismos productos en categorías compatibles. Para actualizar productos sin compilar otra APK, actualiza el documento usado por cada versión. Cada producto tiene `name`, `category` y `unit`. Buscar, filtrar y consultar Favoritos se hace en el celular. Si falla la actualización, se usa la última copia guardada o el catálogo incluido en la APK.
+La app consulta un documento al abrir **Catálogo** y conserva una copia durante 24 horas. La 0.2.10 consulta `catalog/v4`, con identificadores, categorías, emojis, unidades sugeridas y estado activo. Las fichas pueden incluir subcategoría, alias, variedades, etiquetas, tipo de conservación y notas. Vegano funciona como filtro adicional. Buscar, filtrar y paginar de 20 en 20 se hace en el celular. Si falla la actualización, se usa la última copia guardada o el catálogo incluido en la APK. Las versiones anteriores consultan su propio documento de catálogo.
 
 Las listas locales se guardan con AsyncStorage en el dispositivo. En las versiones conectadas a Firebase, una lista local pasa a Firestore al generar su primera invitación. Las listas compartidas usan la caché nativa de Firestore para conservar los datos cargados y los cambios pendientes al perder la conexión. Generar o aceptar invitaciones requiere internet. [Persistencia de Firestore](https://firebase.google.com/docs/firestore/manage-data/enable-offline)
 
@@ -47,7 +53,7 @@ Mercaditox se conectó al proyecto `mercaditox-60ad8`. El acceso anónimo está 
 
 El nombre del perfil se guarda en el celular y en el documento privado `users/{uid}` del usuario anónimo. Los miembros ven el nombre en **Compartir → Miembros**. Se copia al crear o aceptar una invitación y se actualiza al abrir cada lista compartida si se cambió en **Mi perfil**. El dueño puede renombrar una lista compartida o borrarla para todos. Un invitado puede quitarla de su celular. Los Favoritos se guardan en cada celular.
 
-Cada producto puede tener hasta seis precios de tienda. El precio seleccionado se usa en el estimado y, si el producto se marca como comprado, en el pagado. En una lista compartida el dueño puede cerrar el mercado con conexión. Todos los miembros pueden ver los cierres compartidos. Los cierres realizados antes de compartir una lista siguen disponibles en el celular donde se guardaron.
+Cada producto puede tener hasta seis precios de tienda. El precio seleccionado se usa en el estimado y, si el producto se marca como comprado, en el pagado. Para **un** y **paquete**, se multiplica por la cantidad. Para **g**, **kg**, **L**, **ml** y **manojo**, el importe corresponde a toda la cantidad. En una lista compartida el dueño puede cerrar el mercado con conexión y todos los miembros pueden ver esos cierres. Los cierres realizados antes de compartir una lista siguen disponibles en el celular donde se guardaron.
 
 La sincronización usa Firebase Authentication y Cloud Firestore. El plan Spark incluye una cuota gratuita para una base Firestore por proyecto. La cuenta anónima se conserva al actualizar la aplicación y puede perderse al desinstalarla o borrar sus datos. [Cuotas de Firestore](https://firebase.google.com/docs/firestore/quotas) · [Cuentas anónimas](https://firebase.google.com/docs/auth/android/anonymous-auth)
 
@@ -112,10 +118,8 @@ Para ver la bienvenida en un navegador local, ejecuta `npm.cmd run web`. Para us
 Con el entorno de PowerShell preparado y las dependencias instaladas, ejecuta desde la raíz del proyecto:
 
 ```powershell
-if (-not (Test-Path -LiteralPath .\android\gradlew.bat)) {
-    npx.cmd expo prebuild --platform android --no-install
-    if ($LASTEXITCODE -ne 0) { throw 'Falló la generación del proyecto Android.' }
-}
+npx.cmd expo prebuild --platform android --no-install
+if ($LASTEXITCODE -ne 0) { throw 'Falló la generación del proyecto Android.' }
 
 Push-Location .\android
 try {
@@ -129,7 +133,8 @@ try {
 El APK intermedio sale en `android/app/build/outputs/apk/release/app-release.apk` e incluye el paquete de la app para abrirla directamente en Android. Para generar la versión distribuible, fírmalo con el certificado FFoxx del equipo. [Compilación local de Expo](https://docs.expo.dev/guides/local-app-production/)
 
 ```powershell
-.\scripts\firmar-android.ps1 -Apk .\android\app\build\outputs\apk\release\app-release.apk -Destino .\dist\Mercaditox-0.2.7-prueba.apk
+New-Item -ItemType Directory -Force .\dist | Out-Null
+.\scripts\firmar-android.ps1 -Apk .\android\app\build\outputs\apk\release\app-release.apk -Destino .\dist\Mercaditox-0.2.12-prueba.apk
 ```
 
 El script guarda el almacén de claves en `%LOCALAPPDATA%\Mercaditox\signing` y protege la contraseña con la cuenta de Windows. Reutiliza esa clave para las siguientes actualizaciones.

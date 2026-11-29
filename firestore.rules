@@ -17,6 +17,7 @@ service cloud.firestore {
     function memberName(value) { return text(value, 40) && value.size() > 0; }
     function price(value) { return value == null || (value is number && value >= 0 && value <= 999999999.99); }
     function total(value) { return value == null || (value is number && value >= 0 && value <= 9007199254740991); }
+    function budget(value) { return value == null || (value is number && value > 0 && value <= 999999999.99); }
     function validShopPrice(options, index) {
       return options.size() <= index || (options[index] is map
         && options[index].keys().hasOnly(['store', 'amount'])
@@ -35,7 +36,8 @@ service cloud.firestore {
       let data = request.resource.data;
       return data.keys().hasOnly(['name', 'category', 'unit', 'quantity', 'checked', 'asleep', 'note', 'estimated', 'paid', 'prices', 'selectedPrice', 'createdAt'])
         && text(data.name, 80) && data.name.size() > 0
-        && data.category in ['verduras', 'frutas', 'proteinas', 'lacteos', 'despensa', 'panaderia', 'bebidas', 'higiene', 'aseo', 'hogar', 'ferreteria', 'otros']
+        && data.category in ['verduras', 'frutas', 'proteinas', 'lacteos', 'despensa', 'panaderia', 'bebidas', 'higiene', 'aseo', 'hogar', 'ferreteria', 'otros', 'vegano', 'farmacia', 'escolar', 'licoreria',
+          'congelados', 'mascotas', 'bebes', 'snacks', 'jardineria', 'automotor', 'belleza', 'tecnologia', 'fiestas']
         && data.unit in ['un', 'kg', 'g', 'L', 'ml', 'paquete', 'manojo']
         && data.quantity is number && data.quantity > 0 && data.quantity <= 10000
         && data.checked is bool && data.get('asleep', false) is bool
@@ -52,18 +54,23 @@ service cloud.firestore {
 
     match /lists/{listId} {
       allow get: if signed() && (resource == null || resource.data.get('deleted', false) || allowed(listId));
-      allow create: if signed() && request.resource.data.keys().hasOnly(['owner', 'name', 'ownerName'])
+      allow create: if signed() && request.resource.data.keys().hasOnly(['owner', 'name', 'ownerName', 'budget'])
         && request.resource.data.owner == request.auth.uid && text(request.resource.data.name, 60)
         && request.resource.data.name.size() > 0
-        && (!('ownerName' in request.resource.data) || memberName(request.resource.data.ownerName));
+        && (!('ownerName' in request.resource.data) || memberName(request.resource.data.ownerName))
+        && budget(request.resource.data.get('budget', null));
       allow update: if owner(listId) && active(listId) && (
         (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ownerName'])
           && memberName(request.resource.data.ownerName))
         || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
           && text(request.resource.data.name, 60) && request.resource.data.name.size() > 0)
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['budget'])
+          && budget(request.resource.data.get('budget', null)))
         || (request.resource.data.keys().hasOnly(['owner', 'deleted'])
           && request.resource.data.owner == request.auth.uid && request.resource.data.deleted == true)
-        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['round'])
+        || ((request.resource.data.diff(resource.data).affectedKeys().hasOnly(['round'])
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['round','budget'])
+            && request.resource.data.get('budget', null) == null))
           && request.resource.data.round is int && request.resource.data.round == resource.data.get('round', 0) + 1)
       );
       allow delete: if deletingOwner(listId);
@@ -80,7 +87,7 @@ service cloud.firestore {
         allow update: if signed() && request.auth.uid == uid && allowed(listId)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName'])
           && memberName(request.resource.data.displayName);
-        allow delete: if deletingOwner(listId);
+        allow delete: if deletingOwner(listId) || (owner(listId) && request.auth.uid != uid);
       }
 
       match /items/{itemId} {
@@ -108,6 +115,12 @@ service cloud.firestore {
       allow get: if signed();
     }
     match /catalog/v2 {
+      allow get: if signed();
+    }
+    match /catalog/v3 {
+      allow get: if signed();
+    }
+    match /catalog/v4 {
       allow get: if signed();
     }
 

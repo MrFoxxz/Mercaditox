@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { categories, units, type Product } from "../catalog";
-import { maxPrice, readPrice, type Item } from "../shopping";
+import { maxPrice, priceUsesQuantity, readPrice, type Item } from "../shopping";
 import { theme } from "../theme";
 import { Button, Chevron, Field } from "./marketUi";
 
-export type ItemFields = Omit<Item, "id" | "checked" | "asleep" | "createdAt">;
+export type ItemFields = Omit<Item, "id" | "checked" | "asleep" | "createdAt" | "estimated" | "paid">;
 
 export function ItemForm({ item, pricesOnly, onSave, onRemove, onSleep }: {
   item?: Item;
@@ -20,8 +20,6 @@ export function ItemForm({ item, pricesOnly, onSave, onRemove, onSleep }: {
   const [unit, setUnit] = useState<Product["unit"]>(item?.unit ?? "un");
   const [quantity, setQuantity] = useState(String(item?.quantity ?? 1));
   const [note, setNote] = useState(item?.note ?? "");
-  const [estimated, setEstimated] = useState(item?.estimated?.toString() ?? "");
-  const [paid, setPaid] = useState(item?.paid?.toString() ?? "");
   const [quotes, setQuotes] = useState(() => (item?.prices ?? []).map((price) => ({
     store: price.store, amount: String(price.amount),
   })));
@@ -31,13 +29,8 @@ export function ItemForm({ item, pricesOnly, onSave, onRemove, onSleep }: {
   function submit() {
     const count = Number(quantity.trim().replace(",", "."));
     const validCount = /^\d+(?:[.,]\d{1,3})?$/.test(quantity.trim()) && count > 0 && count <= 10000;
-    const prices = [estimated, paid].map((price) => price.trim() ? readPrice(price) : null);
     if (!name.trim() || !validCount) {
       setError("Escribe el nombre y una cantidad mayor que cero, con hasta tres decimales.");
-      return;
-    }
-    if (prices.some((price) => price !== null && (!Number.isFinite(price) || price > maxPrice))) {
-      setError("Escribe un precio válido con hasta dos decimales. Por ejemplo, 12,50.");
       return;
     }
     const shopPrices = quotes.map((quote) => ({ store: quote.store.trim(), amount: readPrice(quote.amount) }));
@@ -47,7 +40,6 @@ export function ItemForm({ item, pricesOnly, onSave, onRemove, onSleep }: {
     }
     onSave({
       name: name.trim(), category, unit, quantity: count, note: note.trim(),
-      estimated: prices[0], paid: prices[1],
       prices: shopPrices,
       selectedPrice,
     });
@@ -89,22 +81,23 @@ export function ItemForm({ item, pricesOnly, onSave, onRemove, onSleep }: {
         </Pressable>)}
       </View> : null}
       </>}
-      <View style={styles.priceRow}>
-        <View style={styles.flex}><Field label="$ Estimado por unidad" value={estimated} onChangeText={setEstimated} keyboardType="decimal-pad" maxLength={18} /></View>
-        <View style={styles.flex}><Field label="$ Pagado por unidad" value={paid} onChangeText={setPaid} keyboardType="decimal-pad" maxLength={18} /></View>
-      </View>
       {quotes.map((quote, index) => (
         <View key={index} style={styles.quote}>
           <Field label={"Tienda " + (index + 1)} value={quote.store} onChangeText={(value) => setQuote(index, "store", value)}
             maxLength={60} placeholder="Ej. Plaza de mercado" />
-          <Field label="$ Precio por unidad" value={quote.amount} onChangeText={(value) => setQuote(index, "amount", value)}
+          <Field label={unit === "un" ? "$ Precio por unidad" : unit === "paquete" ? "$ Precio por paquete" : "$ Precio total por " + quantity + " " + unit}
+            value={quote.amount} onChangeText={(value) => setQuote(index, "amount", value)}
             keyboardType="decimal-pad" maxLength={18} placeholder="Ej. 12,50" />
           <Chip label={selectedPrice === index ? "✓ Precio para la lista" : "Usar este precio"}
             selected={selectedPrice === index} onPress={() => setSelectedPrice((current) => current === index ? null : index)} />
           <Button label="Quitar precio" onPress={() => removeQuote(index)} quiet />
         </View>
       ))}
-      <Button label="+ Agregar otro precio" onPress={() => setQuotes((current) => [...current, { store: "", amount: "" }])}
+      {quotes.length && !priceUsesQuantity(unit) ? <Text style={styles.label}>El importe ya incluye toda la cantidad.</Text> : null}
+      <Button label={quotes.length ? "+ Agregar otro precio" : "+ Agregar precio"} onPress={() => {
+        if (!quotes.length) setSelectedPrice(0);
+        setQuotes((current) => [...current, { store: "", amount: "" }]);
+      }}
         disabled={quotes.length >= 6} quiet />
       {!pricesOnly ? <Field label="Nota" value={note} onChangeText={setNote} maxLength={240} placeholder="Opcional" multiline /> : null}
       {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
@@ -126,8 +119,6 @@ export function Chip({ label, selected, onPress }: { label: string; selected: bo
 
 const styles = StyleSheet.create({
   form: { gap: 9 },
-  flex: { flex: 1 },
-  priceRow: { flexDirection: "row", gap: 8 },
   productTitle: { color: theme.colors.text, fontSize: 17, fontWeight: "700" },
   label: { color: theme.colors.muted, fontSize: 14, fontWeight: "600" },
   select: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 44, backgroundColor: theme.colors.surface, borderColor: theme.colors.divider, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12 },

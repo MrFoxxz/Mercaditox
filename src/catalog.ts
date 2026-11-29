@@ -1,8 +1,10 @@
+import { additionalAliases, expansion } from "./catalogExpansion";
+
 export const categories = [
-  { id: "verduras", label: "Verduras", icon: "🥦" },
+  { id: "verduras", label: "Verduras", icon: "🥕" },
   { id: "frutas", label: "Frutas", icon: "🍎" },
-  { id: "proteinas", label: "Carnes y huevos", icon: "🥚" },
-  { id: "lacteos", label: "Lácteos", icon: "🧀" },
+  { id: "proteinas", label: "Carne y proteínas", icon: "🥩" },
+  { id: "lacteos", label: "Lácteos y refrigerados", icon: "🐄" },
   { id: "despensa", label: "Despensa", icon: "🍚" },
   { id: "panaderia", label: "Panadería", icon: "🥖" },
   { id: "bebidas", label: "Bebidas", icon: "🧃" },
@@ -10,6 +12,19 @@ export const categories = [
   { id: "aseo", label: "Limpieza", icon: "🧽" },
   { id: "hogar", label: "Hogar", icon: "🏠" },
   { id: "ferreteria", label: "Ferretería", icon: "🔧" },
+  { id: "vegano", label: "Vegano", icon: "🌱" },
+  { id: "farmacia", label: "Farmacia", icon: "➕" },
+  { id: "escolar", label: "Escolar", icon: "✏️" },
+  { id: "licoreria", label: "Licorería", icon: "🍷" },
+  { id: "congelados", label: "Congelados", icon: "❄️" },
+  { id: "mascotas", label: "Mascotas", icon: "🐾" },
+  { id: "bebes", label: "Bebés y maternidad", icon: "🍼" },
+  { id: "snacks", label: "Snacks y dulces", icon: "🍿" },
+  { id: "jardineria", label: "Jardinería y agricultura", icon: "🪴" },
+  { id: "automotor", label: "Automóviles y motos", icon: "🚗" },
+  { id: "belleza", label: "Belleza y cosmética", icon: "💄" },
+  { id: "tecnologia", label: "Tecnología y accesorios", icon: "🔌" },
+  { id: "fiestas", label: "Fiestas y celebraciones", icon: "🎉" },
   { id: "otros", label: "Otros", icon: "🛒" },
 ] as const;
 
@@ -19,9 +34,57 @@ export const units = ["un", "kg", "g", "L", "ml", "paquete", "manojo"] as const;
 export type Unit = (typeof units)[number];
 
 export type Product = { name: string; category: Category; unit: Unit };
-export type CatalogProduct = Product & { aliases?: string[] };
+const dietaryTags = ["vegano", "vegetariano", "sin-gluten", "perecedero"] as const;
+const storageTypes = ["ambient", "refrigerated", "frozen"] as const;
+type CatalogTag = (typeof dietaryTags)[number];
+type CatalogStorage = (typeof storageTypes)[number];
+
+export type CatalogProduct = Product & {
+  id: string;
+  defaultUnit: Unit;
+  availableUnits: Unit[];
+  emoji: string;
+  active: boolean;
+  subcategory?: string;
+  aliases?: string[];
+  variants?: string[];
+  tags?: CatalogTag[];
+  storage?: CatalogStorage;
+  note?: string;
+};
+export const pharmacyNotice = "Consulta a un médico y evita automedicarte.";
+
+const categoryOverrides: [Category, string[]][] = [
+  ["bebidas", ["Bebida de soya", "Bebida de arroz", "Leche de almendras", "Bebida de avena"]],
+  ["lacteos", ["Tofu", "Yogur vegetal", "Queso vegetal", "Margarina vegetal", "Tempeh", "Seitán"]],
+  ["despensa", ["Soya texturizada", "Levadura nutricional", "Fideos sin huevo", "Proteína de arveja", "Mayonesa vegana", "Crema vegetal para cocinar", "Hummus", "Leche de coco en lata"]],
+  ["congelados", ["Hamburguesa vegetal", "Salchichas vegetales", "Hamburguesa de lentejas", "Edamame"]],
+  ["snacks", ["Galletas veganas"]],
+  ["mascotas", ["Arena para gato", "Bolsas para mascotas", "Cepillo para mascotas", "Champú para mascotas", "Comida para gato",
+    "Comida para perro", "Juguete para perro", "Plato para mascotas", "Premios para perro", "Rascador para gato", "Snacks para gato"]],
+  ["bebes", ["Pañales", "Pañitos húmedos", "Aceite para bebé", "Crema para pañal"]],
+  ["belleza", ["Agua micelar", "Discos desmaquillantes"]],
+  ["jardineria", ["Manguera de jardín"]],
+  ["tecnologia", ["Pilas AA", "Pilas AAA"]],
+  ["farmacia", ["Curitas", "Vendas adhesivas", "Termómetro digital"]],
+  ["escolar", ["Cuaderno", "Bolígrafo", "Marcador", "Tijeras", "Cinta correctora", "Carpeta", "Sacapuntas", "Regla escolar",
+    "Goma de borrar", "Resma de papel", "Sobres", "Lápices de colores", "Pegatinas"]],
+];
+export const catalogCategoryOverrides: Partial<Record<string, Category>> = Object.fromEntries(
+  categoryOverrides.flatMap(([category, names]) => names.map((name) => [name, category] as const)),
+);
+
+const productNotes: Record<string, string> = {
+  Aspirina: "Analgésico. " + pharmacyNotice,
+  Paracetamol: "Medicamento para el dolor o la fiebre. " + pharmacyNotice,
+  Ibuprofeno: "Analgésico antiinflamatorio. " + pharmacyNotice,
+};
 
 const regionalNames: Record<string, string[]> = {
+  Preservativos: ["condones", "condón"],
+  Paracetamol: ["acetaminofén"],
+  Aspirina: ["ácido acetilsalicílico"],
+  "Levadura nutricional": ["levadura de cerveza nutricional"],
   "Cebolla cabezona": ["cebolla de bulbo", "cebolla redonda"],
   "Papa criolla": ["papa amarilla"],
   "Papa pastusa": ["papa blanca", "patata"],
@@ -161,40 +224,110 @@ const groups: [Category, Unit, string[]][] = [
   ["ferreteria", "paquete", ["Tornillos para madera", "Pasadores", "Remaches", "Terminales eléctricos", "Tapones de goma"]],
   ["otros", "un", ["Juguete para perro", "Rascador para gato", "Plato para mascotas", "Cepillo para mascotas", "Cinta correctora", "Carpeta", "Sacapuntas", "Regla escolar", "Goma de borrar"]],
   ["otros", "paquete", ["Resma de papel", "Sobres", "Lápices de colores", "Pegatinas", "Premios para perro", "Snacks para gato"]],
+  ["vegano", "paquete", ["Tempeh", "Seitán", "Soya texturizada", "Levadura nutricional", "Hamburguesa vegetal", "Salchichas vegetales", "Queso vegetal", "Fideos sin huevo", "Galletas veganas", "Proteína de arveja", "Hamburguesa de lentejas", "Edamame"]],
+  ["vegano", "un", ["Yogur vegetal", "Mayonesa vegana", "Crema vegetal para cocinar", "Hummus", "Margarina vegetal", "Leche de coco en lata"]],
+  ["farmacia", "paquete", ["Preservativos", "Gasas estériles", "Suero oral en sobres", "Guantes desechables", "Tapabocas", "Aspirina", "Paracetamol", "Ibuprofeno", "Vendas elásticas", "Tiras reactivas para glucosa"]],
+  ["farmacia", "un", ["Esparadrapo", "Suero fisiológico", "Solución para lentes de contacto", "Compresa fría reutilizable", "Pastillero", "Botiquín", "Alcohol antiséptico"]],
+  ["escolar", "un", ["Cartuchera", "Mochila escolar", "Lápiz", "Transportador", "Compás", "Calculadora", "Engrapadora", "Pegante en barra", "Cartulina", "Block de dibujo", "Pincel escolar", "Resaltador", "Papel crepé", "Foamy"]],
+  ["escolar", "paquete", ["Crayones", "Acuarelas", "Plastilina", "Marcadores borrables", "Clips", "Fichas bibliográficas"]],
+  ["licoreria", "un", ["Cerveza", "Cerveza sin alcohol", "Vino tinto", "Vino blanco", "Vino rosado", "Vino espumoso", "Sidra", "Ron", "Whisky", "Vodka", "Ginebra", "Tequila", "Mezcal", "Aguardiente", "Fernet", "Vermut", "Brandy", "Pisco", "Licor de café", "Amaretto"]],
 ];
-
-export const catalog: CatalogProduct[] = groups.flatMap(([category, unit, names]) =>
-  names.map((name) => ({ name, category, unit, ...(regionalNames[name] && { aliases: regionalNames[name] }) })),
-);
 
 export const normalize = (value: string) =>
   value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLocaleLowerCase("es");
 
-export function productNames(product: CatalogProduct) {
-  return [product.name, ...(product.aliases ?? regionalNames[product.name] ?? [])];
+const alternatives = new Set([
+  "Tofu", "Bebida de soya", "Bebida de arroz", "Leche de almendras", "Bebida de avena",
+  "Bebida de coco", "Bebida de anacardos", "Bebida de avellanas", "Crema de coco", "Leche en polvo de coco",
+  "Mantequilla de almendras", "Mantequilla de anacardos", "Proteína vegetal en polvo", "Carne vegetal",
+  "Sustituto vegetal de huevo", "Agar-agar", "Yogur vegetal", "Nuggets vegetales", "Queso vegetal", "Margarina vegetal",
+]);
+
+function aliasesFor(name: string) {
+  return [...new Set([...(regionalNames[name] ?? []), ...(additionalAliases[name] ?? [])])];
+}
+
+export function productNames(product: Pick<CatalogProduct, "name" | "aliases" | "variants">) {
+  return [product.name, ...(product.aliases ?? aliasesFor(product.name)), ...(product.variants ?? [])];
+}
+
+function reasonableUnits(unit: Unit): Unit[] {
+  if (unit === "kg" || unit === "g") return [unit, unit === "kg" ? "g" : "kg"];
+  if (unit === "L" || unit === "ml") return [unit, unit === "L" ? "ml" : "L"];
+  if (unit === "paquete") return [unit, "un"];
+  return [unit];
+}
+
+function classify(name: string, category: Category, unit: Unit, subcategory?: string): CatalogProduct {
+  const finalCategory = catalogCategoryOverrides[name] ?? category;
+  const aliases = aliasesFor(name);
+  const tags: CatalogTag[] = [];
+  const freshProduce = finalCategory === "verduras" || finalCategory === "frutas";
+  if (category === "vegano" || alternatives.has(name) || freshProduce || /vegan[oa]s?$/i.test(name)) tags.push("vegano", "vegetariano");
+  if (name.includes("sin gluten")) tags.push("sin-gluten");
+  if (freshProduce || finalCategory === "lacteos" || finalCategory === "congelados") tags.push("perecedero");
+  const storage = finalCategory === "congelados" ? "frozen" : finalCategory === "lacteos" ? "refrigerated"
+    : ["despensa", "snacks", "ferreteria"].includes(finalCategory) || name === "Aguacate" ? "ambient" : undefined;
+  return {
+    id: normalize(name).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""),
+    name, category: finalCategory, unit, defaultUnit: unit,
+    availableUnits: name === "Aguacate" ? ["un", "kg", "g"] : reasonableUnits(unit),
+    emoji: name === "Aguacate" ? "🥑" : categories.find((entry) => entry.id === finalCategory)!.icon,
+    active: true,
+    ...(subcategory && { subcategory }),
+    ...(aliases.length && { aliases }),
+    ...(name === "Aguacate" && { variants: ["Hass", "Papelillo", "Criollo"] }),
+    ...(tags.length && { tags }),
+    ...(storage && { storage }),
+    ...(productNotes[name] && { note: productNotes[name] }),
+  };
+}
+
+export const catalog: CatalogProduct[] = [
+  ...groups.flatMap(([category, unit, names]) => names.map((name) => classify(name, category, unit))),
+  ...expansion.flatMap(([category, unit, names, subcategory]) =>
+    names.split(", ").map((name) => classify(name, category, unit, subcategory))),
+];
+
+function shortTexts(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((entry): entry is string => typeof entry === "string" && Boolean(entry.trim()) && entry.length <= 80).slice(0, 20);
 }
 
 export function parseCatalog(value: unknown): CatalogProduct[] | undefined {
   if (!Array.isArray(value) || !value.length) return undefined;
   const products: CatalogProduct[] = [];
   const names = new Set<string>();
+  const ids = new Set<string>();
   for (const entry of value) {
     if (!entry || typeof entry !== "object") return undefined;
-    const { name, category, unit, aliases } = entry as Record<string, unknown>;
+    const { name, category, unit, aliases, note, id, defaultUnit, availableUnits, emoji, subcategory, tags, variants, storage, active } = entry as Record<string, unknown>;
     const validCategory = categories.find((candidate) => candidate.id === category);
-    const validUnit = units.find((candidate) => candidate === unit);
+    const validUnit = units.find((candidate) => candidate === (defaultUnit ?? unit));
     if (typeof name !== "string" || !name.trim() || name.length > 80 || !validCategory || !validUnit) {
       return undefined;
     }
     const key = normalize(name);
-    if (names.has(key)) return undefined;
+    const defaults = classify(name.trim(), validCategory.id, validUnit);
+    const productId = typeof id === "string" && /^[a-z0-9-]{1,100}$/.test(id) ? id : defaults.id;
+    if (!productId || names.has(key) || ids.has(productId)) return undefined;
     names.add(key);
-    const validAliases = Array.isArray(aliases)
-      ? aliases.filter((alias): alias is string => typeof alias === "string" && alias.trim().length > 0 && alias.length <= 80).slice(0, 16)
-      : undefined;
+    ids.add(productId);
+    const validAliases = shortTexts(aliases);
+    const validVariants = shortTexts(variants);
+    const validTags = dietaryTags.filter((tag) => Array.isArray(tags) && tags.includes(tag));
+    const validStorage = storageTypes.find((candidate) => candidate === storage);
+    const validUnits = units.filter((candidate) => Array.isArray(availableUnits) && availableUnits.includes(candidate));
     products.push({
-      name: name.trim(), category: validCategory.id, unit: validUnit,
-      ...(validAliases?.length ? { aliases: validAliases } : {}),
+      ...defaults, id: productId, active: active !== false,
+      ...(validUnits.length && { availableUnits: [...new Set([validUnit, ...validUnits])] }),
+      ...(typeof emoji === "string" && emoji.length > 0 && emoji.length <= 16 && { emoji }),
+      ...(typeof subcategory === "string" && subcategory.trim() && subcategory.length <= 80 && { subcategory: subcategory.trim() }),
+      ...(validAliases.length && { aliases: validAliases }),
+      ...(validVariants.length && { variants: validVariants }),
+      ...(validTags.length && { tags: validTags }),
+      ...(validStorage && { storage: validStorage }),
+      ...(typeof note === "string" && note.length <= 240 && note.trim() ? { note: note.trim() } : {}),
     });
   }
   return products;

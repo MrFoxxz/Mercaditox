@@ -1,19 +1,20 @@
 import Constants from "expo-constants";
 import { randomUUID } from "expo-crypto";
 import { LinearGradient } from "expo-linear-gradient";
-import { useEffect, useRef, useState } from "react";
+import { useNetworkState } from "expo-network";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator, Alert, BackHandler, FlatList, Image, KeyboardAvoidingView, Modal, Platform,
   Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { categories, normalize, productNames, type Category, type Product } from "../catalog";
+import { categories, normalize, pharmacyNotice, productNames, type CatalogProduct, type Category } from "../catalog";
 import { Chip, ItemForm, type ItemFields } from "../components/itemForm";
-import { art, Brand, Button, Chevron, Eye, Field, Heading, ListTint, mascot, Trash } from "../components/marketUi";
+import { art, Brand, Button, Chevron, Eye, Field, Heading, ListTint, mascot, OfflineBadge, Trash } from "../components/marketUi";
 import { MarketGuide } from "../components/marketGuide";
 import { shareListPdf, shareListText } from "../exportList";
 import { aisleOrder, colorChoices, listColors, nextListColor, type ListColor } from "../listPreferences";
-import { compareStores, formatQuantity, itemPrice, marketTotals, money, nextMarket, selectedShopPrice, starter, subtotal, type Closure, type Item, type Member } from "../shopping";
+import { compareStores, formatQuantity, itemPrice, marketTotals, maxPrice, money, nextMarket, readPrice, selectedShopPrice, starter, subtotal, type Closure, type Item, type Member } from "../shopping";
 import { theme } from "../theme";
 import { useMarket } from "../useMarket";
 import { useCatalog } from "../useCatalog";
@@ -22,7 +23,7 @@ const cloud = Platform.OS === "android" && Constants.expoConfig?.extra?.firebase
   ? (require("../cloud") as typeof import("../cloud"))
   : null;
 
-type Panel = "catalog" | "lists" | "manage" | "profile" | "sync" | "edit" | "history" | "close" | "hidden" | "stores" | "aisles" | "guide" | "export" | null;
+type Panel = "catalog" | "cart" | "lists" | "manage" | "profile" | "sync" | "edit" | "history" | "close" | "hidden" | "stores" | "aisles" | "guide" | "export" | "budget" | null;
 type Remote = { id: string; items: Item[]; cached: boolean; pending: boolean };
 const color = theme.colors;
 const closureDate = new Intl.DateTimeFormat("es", {
@@ -31,13 +32,23 @@ const closureDate = new Intl.DateTimeFormat("es", {
 const formatTotal = (value: number | null) => value === null ? "—" : money(value);
 const maxListItems = 200;
 const maxLists = 2;
+const catalogPageSize = 20;
+const catalogOrder = new Intl.Collator("es");
 const catalogItemId = (name: string) => "catalog-" + encodeURIComponent(name);
 const validQuantity = (quantity: number) => quantity > 0 && quantity <= 10000;
 
 export default function MarketScreen() {
   const { market, problem, change } = useMarket();
+  const { isConnected, isInternetReachable } = useNetworkState();
+  const offline = isConnected === false || isInternetReachable === false;
+  const offlineRef = useRef(offline);
   const [panel, setPanel] = useState<Panel>(null);
-  const catalog = useCatalog(panel === "catalog", cloud?.readCatalog);
+  const catalog = useCatalog(panel === "catalog", offline, cloud?.readCatalog);
+  const catalogIndex = useMemo(() => catalog.filter(({ active }) => active)
+    .map((product) => ({ product, terms: [...productNames(product), product.subcategory ?? ""].map(normalize) }))
+    .sort((first, second) => catalogOrder.compare(first.product.name, second.product.name)), [catalog]);
+  const catalogList = useRef<FlatList<CatalogProduct>>(null);
+  const [catalogPage, setCatalogPage] = useState(0);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Category | null>(null);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
@@ -67,6 +78,8 @@ export default function MarketScreen() {
   const [historyView, setHistoryView] = useState<{ id: string; entries: Closure[] }>();
   const [historyError, setHistoryError] = useState("");
   const [closingNote, setClosingNote] = useState("");
+  const [budgetDraft, setBudgetDraft] = useState("");
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const closing = useRef(false);
   const pendingAdds = useRef(new Set<string>());
 
@@ -82,6 +95,10 @@ export default function MarketScreen() {
   const shoppingMode = Boolean(list && shoppingListId === list.id && !isDeleting);
 
   useEffect(() => {
+    offlineRef.current = offline;
+  }, [offline]);
+
+  useEffect(() => {
     if (!shoppingMode) return;
     const back = BackHandler.addEventListener("hardwareBackPress", () => {
       setShoppingListId(undefined);
@@ -93,6 +110,7 @@ export default function MarketScreen() {
   useEffect(() => {
     setListSearch(null);
     setPurchasedOpen(false);
+    setCollapsed(new Set());
     setShoppingListId(undefined);
     setSelection(null);
     setUndo(undefined);
@@ -105,16 +123,16 @@ export default function MarketScreen() {
   }, [undo]);
 
   useEffect(() => {
-    if (!cloud || !profileName || profileName === syncedProfileName) return;
+    if (!cloud || offline || !profileName || profileName === syncedProfileName) return;
     let active = true;
     void cloud.saveProfile(profileName).then(() => {
       if (active) change((value) => ({ ...value, syncedProfileName: profileName }));
     }).catch(() => {});
     return () => { active = false; };
-  }, [profileName, syncedProfileName, subscription, change]);
+  }, [offline, profileName, syncedProfileName, subscription, change]);
 
   useEffect(() => {
-    if (!cloud || !profileName || !remoteId || !sharedView || isDeleting || syncedName === profileName) return;
+    if (!cloud || offline || !profileName || !remoteId || !sharedView || isDeleting || syncedName === profileName) return;
     let active = true;
     void cloud.changeMemberName(remoteId, owner, profileName).then(() => {
       if (active) change((value) => ({
@@ -123,7 +141,7 @@ export default function MarketScreen() {
       }));
     }).catch(() => {});
     return () => { active = false; };
-  }, [profileName, remoteId, Boolean(sharedView), isDeleting, owner, syncedName, subscription, change]);
+  }, [offline, profileName, remoteId, Boolean(sharedView), isDeleting, owner, syncedName, subscription, change]);
 
   function forgetList(id: string) {
     change((value) => {
@@ -190,14 +208,14 @@ export default function MarketScreen() {
       setSyncError("No se pudo conectar con esta lista. Revisa la conexión o los permisos.");
     };
     setSyncError("");
-    void cloud.subscribe(remoteId, (name, cached) => {
+    void cloud.subscribe(remoteId, owner, (name, budget, cached) => {
       if (!active) return;
       serverName = !cached;
       checkServer();
       change((value) => {
         const current = value.lists.find((entry) => entry.id === remoteId);
-        if (current?.name === name) return value;
-        return { ...value, lists: value.lists.map((entry) => entry.id === remoteId ? { ...entry, name } : entry) };
+        if (!current || (current.name === name && (current.budget ?? null) === budget)) return value;
+        return { ...value, lists: value.lists.map((entry) => entry.id === remoteId ? { ...entry, name, budget } : entry) };
       });
     }, (items, cached, pending) => {
       if (!active) return;
@@ -243,6 +261,7 @@ export default function MarketScreen() {
   if (!profileName) {
     return <SafeAreaView style={styles.screen}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.intro}>
+        {offline ? <OfflineBadge /> : null}
         <Image source={art.welcome} resizeMode="contain" style={styles.introMascot} accessible={false} />
         <Brand />
         <Heading>Dame tu nombre</Heading>
@@ -266,6 +285,8 @@ export default function MarketScreen() {
   const visiblePurchased = purchased.filter(matchesListSearch);
   const { estimated, paid } = marketTotals(items);
   const currentList = list;
+  const budget = list.budget ?? null;
+  const canChangeBudget = !list.shared || owner;
   const tint = listColors[list.color ?? "naranja"] ?? listColors.naranja;
   const hasListSpace = market.lists.length < maxLists;
   const aisles = aisleOrder(list.aisles).map((id) => categories.find((category) => category.id === id)!);
@@ -279,6 +300,7 @@ export default function MarketScreen() {
   const history = [...(list.history ?? []), ...(sharedHistory ?? [])]
     .sort((first, second) => second.createdAt - first.createdAt);
   const canClose = canEdit && items.length > 0 && (!list.shared || list.owner === true);
+  const sharedOffline = Boolean(list.shared && offline);
   const recentPurchase = undo?.listId === list.id && canEdit ? undo : undefined;
   const comparisons = panel === "stores" ? compareStores(items) : undefined;
 
@@ -287,11 +309,12 @@ export default function MarketScreen() {
     setNotice("");
     setClosingNote("");
     if (next !== "catalog") setSelection(null);
+    if (next === "catalog") setCatalogPage(0);
     setPanel(next);
   }
 
   function refreshList() {
-    if (busy || isDeleting || refreshing || refreshRequest.current?.id === currentList.id) return;
+    if (sharedOffline || busy || isDeleting || refreshing || refreshRequest.current?.id === currentList.id) return;
     setError("");
     if (!currentList.shared || !cloud) {
       setNotice("Lista al día en este celular.");
@@ -326,7 +349,7 @@ export default function MarketScreen() {
       || pendingAdds.current.has(currentList.id + ":" + name);
   }
 
-  function addProducts(products: Product[], details?: ItemFields) {
+  function addProducts(products: Pick<CatalogProduct, "name" | "category" | "unit" | "note">[], details?: ItemFields) {
     if (!canEdit) return 0;
     const prefix = currentList.id + ":";
     const additions = products.filter((product) => !alreadyAdded(normalize(product.name), !details));
@@ -346,8 +369,8 @@ export default function MarketScreen() {
     }
 
     const createdAt = Date.now();
-    const entries = additions.map(({ name, category, unit }): Item => ({
-      name, category, unit, quantity: 1, estimated: null, paid: null, note: "", ...details,
+    const entries = additions.map(({ name, category, unit, note }): Item => ({
+      name, category, unit, quantity: 1, estimated: null, paid: null, note: note ?? "", ...details,
       id: details ? randomUUID() : catalogItemId(normalize(name)), checked: false, createdAt,
     }));
     const client = cloud;
@@ -444,7 +467,7 @@ export default function MarketScreen() {
   }
 
   function confirmClose() {
-    if (!canClose || closing.current) return;
+    if (!canClose || sharedOffline || closing.current) return;
     Alert.alert("Cerrar mercado", "Se guardarán los totales y la nota. Los productos quedarán pendientes para el siguiente mercado.", [
       { text: "Cancelar", style: "cancel" },
       { text: "Cerrar mercado", onPress: () => { void closeMarket(); } },
@@ -453,6 +476,7 @@ export default function MarketScreen() {
 
   async function closeMarket() {
     if (!canClose || closing.current) return;
+    if (currentList.shared && offlineRef.current) { setError("Conéctate para cerrar un mercado compartido."); return; }
     closing.current = true;
     setBusy(true);
     setError("");
@@ -466,7 +490,7 @@ export default function MarketScreen() {
         change((value) => ({
           ...value,
           lists: value.lists.map((entry) => entry.id !== currentList.id ? entry : {
-            ...entry,
+            ...entry, budget: null,
             history: [...(entry.history ?? []), { ...marketTotals(entry.items), id, createdAt, note }],
             items: entry.items.map((item) => ({ ...item, ...nextMarket })),
           }),
@@ -525,6 +549,60 @@ export default function MarketScreen() {
     }));
   }
 
+  function openBudget() {
+    setBudgetDraft(budget?.toString() ?? "");
+    navigate("budget");
+  }
+
+  function saveBudget() {
+    if (!canChangeBudget || busy || isDeleting) return;
+    const next = budgetDraft.trim() ? readPrice(budgetDraft) : null;
+    if (next !== null && (!Number.isFinite(next) || next <= 0 || next > maxPrice)) {
+      setError("Escribe un monto mayor que cero con hasta dos decimales.");
+      return;
+    }
+    navigate(null);
+    if (currentList.shared && cloud) {
+      void cloud.setBudget(currentList.id, next).catch(() => setError("No se pudo guardar el presupuesto."));
+    } else {
+      change((value) => ({ ...value, lists: value.lists.map((entry) =>
+        entry.id === currentList.id ? { ...entry, budget: next } : entry) }));
+    }
+  }
+
+  function confirmRemoveMember(member: Member) {
+    const client = cloud;
+    if (!client || offline || !owner || member.owner || busy) return;
+    Alert.alert("Quitar miembro", "¿Quitar a " + (member.name ?? "esta persona") + " de la lista?", [
+      { text: "Cancelar", style: "cancel" },
+      { text: "Quitar", style: "destructive", onPress: () => {
+        if (offlineRef.current) { setError("Conéctate para quitar a un miembro."); return; }
+        setBusy(true);
+        setError("");
+        void client.removeMember(currentList.id, member.id).catch(() => {
+          setError("No se pudo quitar al miembro. Revisa la conexión.");
+        }).finally(() => setBusy(false));
+      } },
+    ]);
+  }
+
+  function categoryHeader(category: (typeof categories)[number], count: number, compact = false) {
+    const key = (compact ? "compra:" : "lista:") + category.id;
+    const open = !collapsed.has(key);
+    return <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
+      style={compact ? styles.shopCategoryRow : styles.categoryRow}
+      onPress={() => setCollapsed((previous) => {
+        const next = new Set(previous);
+        if (next.has(key)) next.delete(key); else next.add(key);
+        return next;
+      })}>
+      <Text style={[compact ? styles.shopCategory : styles.groupName, { color: tint.accent }]}>
+        {category.icon}  {category.label} · {count}
+      </Text>
+      <Chevron up={open} />
+    </Pressable>;
+  }
+
   function moveAisle(id: Category, delta: -1 | 1) {
     change((value) => ({
       ...value,
@@ -555,7 +633,7 @@ export default function MarketScreen() {
   }
 
   async function renameList() {
-    if (busy || isDeleting || (currentList.shared && (!owner || !cloud))) return;
+    if (busy || isDeleting || (currentList.shared && (!owner || !cloud || offline))) return;
     const name = newName.trim();
     if (!name) { setError("Escribe un nombre para la lista."); return; }
     setBusy(true);
@@ -576,6 +654,7 @@ export default function MarketScreen() {
   function confirmDeleteList() {
     if (busy) return;
     const removeForEveryone = currentList.shared && owner;
+    if (removeForEveryone && offline) return;
     const forgetOnly = currentList.shared && !owner;
     const description = removeForEveryone
       ? "Se borrarán los productos, el historial y las invitaciones para todos los miembros."
@@ -590,6 +669,7 @@ export default function MarketScreen() {
   }
 
   async function removeList() {
+    if (currentList.shared && owner && offlineRef.current) { setError("Conéctate para eliminar la lista compartida."); return; }
     setError("");
     setBusy(true);
     try {
@@ -607,7 +687,7 @@ export default function MarketScreen() {
   }
 
   async function sync(operation: "invite" | "join" | "revoke") {
-    if (!cloud || busy || !profileName || isDeleting || (operation === "join" && !hasListSpace)) return;
+    if (!cloud || offline || busy || !profileName || isDeleting || (operation === "join" && !hasListSpace)) return;
     setBusy(true);
     setError("");
     try {
@@ -670,7 +750,7 @@ export default function MarketScreen() {
         </Pressable>
         <Pressable disabled={!canEdit} onPress={() => { setEditing(item); setEditingPrices(true); navigate("edit"); }}
           style={styles.priceAction} accessibilityRole="button" accessibilityLabel={"Editar precio de " + item.name}>
-          <Text style={styles.trailing}>{price !== null ? money(subtotal(item.quantity, price)) : "$ +"}</Text>
+          <Text style={styles.trailing}>{price !== null ? money(subtotal(item, price)) : "$ +"}</Text>
         </Pressable>
         <Pressable disabled={!canEdit} onPress={() => toggleSleep(item)} style={styles.eyeAction}
           accessibilityRole="button" accessibilityLabel={(item.asleep ? "Mostrar " : "Ocultar ") + item.name}>
@@ -696,31 +776,49 @@ export default function MarketScreen() {
   const status = list.shared
     ? syncError ? "Conexión pendiente"
       : sharedView?.pending ? "Cambios por sincronizar"
-      : sharedView?.cached ? "Copia del dispositivo"
+      : sharedView?.cached && !offline ? "Copia del dispositivo"
       : sharedView ? "" : "Abriendo lista…"
     : "";
   const catalogQuery = normalize(search);
-  const matches = catalog.filter((product) =>
-    (!filter || product.category === filter) && (!favoritesOnly || favorites.has(normalize(product.name)))
-    && productNames(product).some((name) => normalize(name).includes(catalogQuery)),
-  );
+  const matches = panel === "catalog" ? catalogIndex.filter(({ product, terms }) => {
+    const inCategory = !filter || product.category === filter || (filter === "vegano" && product.tags?.includes("vegano"));
+    return inCategory && (!favoritesOnly || favorites.has(terms[0])) && terms.some((name) => name.includes(catalogQuery));
+  }) : [];
+  const lastCatalogPage = Math.max(0, Math.ceil(matches.length / catalogPageSize) - 1);
+  const page = Math.min(catalogPage, lastCatalogPage);
+  const pageStart = page * catalogPageSize;
+  const pageProducts = matches.slice(pageStart, pageStart + catalogPageSize).map(({ product }) => product);
   const selectedProducts = selection ? catalog.filter((product) => {
     const name = normalize(product.name);
-    return selection.has(name) && !alreadyAdded(name);
+    return product.active && selection.has(name) && !alreadyAdded(name);
   }) : [];
+  function stepCatalogPage(step: number) {
+    setCatalogPage(Math.max(0, Math.min(page + step, lastCatalogPage)));
+    catalogList.current?.scrollToOffset({ offset: 0, animated: false });
+  }
   const totalsDisplay = <View style={[styles.totals, { backgroundColor: tint.surface }]}>
     <View style={styles.total}><Text style={styles.muted}>Estimado</Text><Text style={styles.amount}>{formatTotal(estimated)}</Text></View>
     <View style={styles.total}><Text style={styles.muted}>Pagado</Text><Text style={styles.amount}>{formatTotal(paid)}</Text></View>
   </View>;
-  const title = panel === "catalog" ? "Catálogo" : panel === "lists" ? "Mis listas"
+  const budgetRemaining = budget === null ? 0 : Math.round((budget - (paid ?? 0)) * 100) / 100;
+  const budgetOver = budget !== null && (estimated ?? 0) > budget;
+  const budgetDisplay = budget === null ? null : <View style={styles.budgetSummary}>
+    <Text style={[styles.muted, budgetRemaining < 0 && styles.error]}>
+      {budgetRemaining < 0 ? "Presupuesto excedido por " + money(-budgetRemaining) : "Disponible según lo pagado: " + money(budgetRemaining)}
+    </Text>
+    {budgetOver ? <Text style={styles.error} accessibilityLiveRegion="polite">El estimado supera el presupuesto.</Text> : null}
+  </View>;
+  const title = panel === "catalog" ? "Catálogo" : panel === "cart" ? "Carrito" : panel === "lists" ? "Mis listas"
     : panel === "manage" ? "Administrar lista" : panel === "profile" ? "Mi perfil"
     : panel === "hidden" ? "Productos ocultos"
     : panel === "guide" ? "Cómo usar Mercaditox" : panel === "aisles" ? "Ordenar pasillos" : panel === "export" ? "Exportar lista"
-    : panel === "stores" ? "Comparar tiendas"
+    : panel === "stores" ? "Comparar tiendas" : panel === "budget" ? "Presupuesto del mercado"
     : panel === "sync" ? "Compartir" : panel === "history" ? "Historial" : panel === "close" ? "Cerrar mercado actual"
     : editingPrices ? "Precios" : editing ? "Editar producto" : "Nuevo producto";
-  const refreshControl = <RefreshControl refreshing={refreshing} onRefresh={refreshList}
+  const refreshControl = sharedOffline ? undefined : <RefreshControl refreshing={refreshing} onRefresh={refreshList}
     colors={[tint.accent]} progressBackgroundColor={color.surface} tintColor={tint.accent} />;
+  const panelMascot = panel === "history" ? art.plan : panel === "export" ? art.welcome : panel === "close" ? art.done
+    : panel === "lists" ? art.chef : panel === "profile" ? art.heart : undefined;
 
   return (
     <ListTint.Provider value={tint}>
@@ -740,7 +838,9 @@ export default function MarketScreen() {
             <Text style={[styles.shopSymbol, { color: tint.accent }]}>+</Text>
           </Pressable>
         </View>
-        <ScrollView contentContainerStyle={styles.scroll} refreshControl={refreshControl}>
+        {offline ? <View style={styles.connectionHeader}><OfflineBadge shared={list.shared} /></View> : null}
+        <View style={styles.shopStage}>
+        <ScrollView style={styles.flex} contentContainerStyle={styles.scroll} refreshControl={refreshControl}>
           <View style={styles.shopPage}>
             {problem || (!panel && error) || syncError ? <Text accessibilityLiveRegion="polite" style={styles.error}>{problem || (!panel && error) || syncError}</Text> : null}
             {list.shared && !sharedView && !syncError ? <ActivityIndicator color={tint.accent} /> : null}
@@ -748,8 +848,8 @@ export default function MarketScreen() {
               const products = pending.filter((item) => item.category === category.id);
               if (!products.length) return null;
               return <View key={category.id} style={styles.shopGroup}>
-                <Text style={[styles.shopCategory, { color: tint.accent }]} accessibilityRole="header">{category.label}</Text>
-                {products.map((item) => {
+                {categoryHeader(category, products.length, true)}
+                {!collapsed.has("compra:" + category.id) ? products.map((item) => {
                   const price = itemPrice(item, "estimated");
                   const quantity = formatQuantity(item.quantity) + " " + item.unit;
                   return <Pressable key={item.id} disabled={!canEdit} onPress={() => togglePurchased(item)}
@@ -759,16 +859,23 @@ export default function MarketScreen() {
                     <View style={[styles.shopCheck, { borderColor: tint.accent }]} />
                     <Text style={styles.shopName}>{item.name}</Text>
                     <Text style={styles.shopQuantity}>{quantity}</Text>
-                    {price !== null ? <Text style={styles.shopPrice}>{money(subtotal(item.quantity, price))}</Text> : null}
+                    {price !== null ? <Text style={styles.shopPrice}>{money(subtotal(item, price))}</Text> : null}
                   </Pressable>;
-                })}
+                }) : null}
               </View>;
             }) : canEdit ? <View style={styles.shopEmpty}>
               <Text style={styles.body}>{items.length ? "Terminaste con los pendientes." : "La lista todavía está vacía."}</Text>
-              {canClose ? <Button label="Cerrar mercado" onPress={() => navigate("close")} /> : null}
+              {canClose ? <Button label="Cerrar mercado" onPress={() => navigate("close")} disabled={sharedOffline} /> : null}
             </View> : null}
           </View>
         </ScrollView>
+          <Pressable style={({ pressed }) => [styles.cartButton, { backgroundColor: tint.accent }, pressed && styles.dimmed]}
+            accessibilityRole="button" accessibilityLabel={"Ver carrito, " + purchased.length + " productos"}
+            onPress={() => navigate("cart")}>
+            <Image source={art.basket} resizeMode="contain" style={styles.cartIcon} accessible={false} />
+            <Text style={styles.cartCount}>{purchased.length}</Text>
+          </Pressable>
+        </View>
       </> : <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scroll} refreshControl={refreshControl}>
         <View style={styles.page}>
           <LinearGradient colors={tint === listColors.naranja ? theme.colors.illustrationGradient : [tint.surface, color.background]}
@@ -792,6 +899,7 @@ export default function MarketScreen() {
                 </View>
               </Pressable>
             </View>
+            {offline ? <View style={styles.heroConnection}><OfflineBadge shared={list.shared} /></View> : null}
             {sleeping.length && !isDeleting ? <Pressable onPress={() => navigate("hidden")}
               accessibilityRole="button" style={styles.hiddenLink}>
               <Eye hidden /><Text style={styles.activeName}>Ver ocultos ({sleeping.length})</Text>
@@ -803,8 +911,10 @@ export default function MarketScreen() {
               </View>
               <View style={styles.actions}>
                 <View style={styles.flex}><Button label="Historial" onPress={() => navigate("history")} quiet disabled={isDeleting} /></View>
-                <View style={styles.flex}><Button label="Cerrar mercado" onPress={() => navigate("close")} disabled={!canClose} /></View>
+                <View style={styles.flex}><Button label="Cerrar mercado" onPress={() => navigate("close")} disabled={!canClose || sharedOffline} /></View>
               </View>
+              <Button label={budget === null ? "Fijar presupuesto" : "Presupuesto · " + money(budget)}
+                quiet onPress={openBudget} disabled={isDeleting || (!canChangeBudget && budget === null)} />
               <View style={styles.actions}>
                 <View style={styles.flex}><Button label="Ordenar pasillos" icon={art.checklist} quiet onPress={() => navigate("aisles")} /></View>
                 <View style={styles.flex}><Button label="Exportar lista" quiet onPress={() => navigate("export")}
@@ -818,8 +928,8 @@ export default function MarketScreen() {
           <View style={styles.actions}>
             <View style={styles.flex}><Button label="+ Producto" icon={art.basket} onPress={() => navigate("catalog")} disabled={!canEdit} /></View>
             <Button label="Compartir" icon={art.people} onPress={() => navigate("sync")} disabled={isDeleting} quiet />
-            {list.shared ? <Pressable style={styles.toolButton} accessibilityRole="button" accessibilityLabel="Actualizar sincronización"
-              onPress={refreshList} disabled={refreshing || isDeleting || busy}>
+            {list.shared ? <Pressable style={[styles.toolButton, sharedOffline && styles.dimmed]} accessibilityRole="button" accessibilityLabel="Actualizar sincronización"
+              onPress={refreshList} disabled={sharedOffline || refreshing || isDeleting || busy}>
               {refreshing ? <ActivityIndicator color={color.accent} size="small" /> : <Text style={styles.headerIcon}>⟳</Text>}
             </Pressable> : null}
           </View>
@@ -840,9 +950,9 @@ export default function MarketScreen() {
           {problem || (!panel && error) || syncError ? <Text accessibilityLiveRegion="polite" style={styles.error}>{problem || (!panel && error) || syncError}</Text> : null}
           {!panel && notice ? <Text accessibilityLiveRegion="polite" style={styles.success}>{notice}</Text> : null}
           {status && !syncError && !isDeleting ? <Text style={styles.muted}>{status}</Text> : null}
-          {isDeleting ? <Button label="Terminar de eliminar la lista" onPress={confirmDeleteList} quiet disabled={busy} /> : null}
+          {isDeleting ? <Button label="Terminar de eliminar la lista" onPress={confirmDeleteList} quiet disabled={busy || sharedOffline} /> : null}
 
-          {!isDeleting ? totalsDisplay : null}
+          {!isDeleting ? <>{totalsDisplay}{budgetDisplay}</> : null}
 
           {list.shared && !sharedView && !syncError && !isDeleting ? <ActivityIndicator color={color.accent} /> : null}
           {canEdit && !items.length ? <Text style={styles.body}>Agrega tu primer producto para empezar.</Text> : null}
@@ -851,8 +961,8 @@ export default function MarketScreen() {
             {categories.map((category) => {
               const products = visiblePending.filter((item) => item.category === category.id);
               return products.length ? <View key={category.id} style={styles.group}>
-                <Text style={styles.groupName}>{category.icon}  {category.label}</Text>
-                {products.map(itemRow)}
+                {categoryHeader(category, products.length)}
+                {!collapsed.has("lista:" + category.id) ? products.map(itemRow) : null}
               </View> : null;
             })}
           </View> : null}
@@ -875,7 +985,7 @@ export default function MarketScreen() {
           </Text>
           <Button label="Deshacer" quiet onPress={undoPurchase} />
         </View> : null}
-        {shoppingMode ? totalsDisplay : null}
+        {shoppingMode ? <>{totalsDisplay}{budgetDisplay}</> : null}
       </View> : null}
 
       <Modal visible={panel !== null} onRequestClose={() => { if (!busy) navigate(null); }} animationType="slide" presentationStyle="fullScreen">
@@ -883,26 +993,40 @@ export default function MarketScreen() {
           <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : undefined}>
             <View style={styles.sheetHeader}>
               <View style={styles.flex}><Heading small>{title}</Heading></View>
-              <Button label="Cerrar" onPress={() => navigate(null)} disabled={busy} quiet />
+              <Pressable accessibilityRole="button" accessibilityLabel="Cerrar" disabled={busy}
+                onPress={() => navigate(null)} style={[styles.headerButton, busy && styles.dimmed]}>
+                <Text style={[styles.closeMark, { color: tint.accent }]}>×</Text>
+              </Pressable>
             </View>
+            {offline ? <View style={styles.connectionHeader}><OfflineBadge shared={list.shared} /></View> : null}
 
             {panel === "catalog" ? <>
             <FlatList
+              ref={catalogList}
               style={styles.flex}
-              data={matches}
-              keyExtractor={(product) => product.name}
+              data={pageProducts}
+              keyExtractor={(product) => product.id}
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={styles.sheetScroll}
               ItemSeparatorComponent={() => <View style={styles.separator} />}
               ListHeaderComponent={<View style={styles.sheetContent}>
                 {error && !selection ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
-                <Field label="Buscar productos" value={search} onChangeText={setSearch} placeholder="Ej. tomate, arroz, leche" />
+                <Field label="Buscar productos" value={search} onChangeText={(value) => {
+                  setSearch(value); setCatalogPage(0);
+                }} placeholder="Busca por nombre o alias" />
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters} keyboardShouldPersistTaps="handled">
-                  <Chip label="★ Favoritos" selected={favoritesOnly} onPress={() => setFavoritesOnly((value) => !value)} />
-                  <Chip label="Todos" selected={!filter && !favoritesOnly} onPress={() => { setFilter(null); setFavoritesOnly(false); }} />
+                  <Chip label="★ Favoritos" selected={favoritesOnly} onPress={() => {
+                    setFavoritesOnly((value) => !value); setCatalogPage(0);
+                  }} />
+                  <Chip label="Todos" selected={!filter && !favoritesOnly} onPress={() => {
+                    setFilter(null); setFavoritesOnly(false); setCatalogPage(0);
+                  }} />
                   {categories.map((category) => <Chip key={category.id}
-                    label={category.label} selected={filter === category.id} onPress={() => setFilter(category.id)} />)}
+                    label={category.label} selected={filter === category.id} onPress={() => {
+                      setFilter(category.id); setCatalogPage(0);
+                    }} />)}
                 </ScrollView>
+                {filter === "farmacia" ? <Text style={styles.muted}>{pharmacyNotice}</Text> : null}
                 <View style={styles.actions}>
                   <View style={styles.flex}><Button label="Crear producto" onPress={() => {
                     setEditing(undefined); setEditingPrices(false); navigate("edit");
@@ -912,7 +1036,9 @@ export default function MarketScreen() {
                   }} quiet disabled={!canEdit && !selection} /></View>
                 </View>
                 {notice ? <Text style={styles.success} accessibilityLiveRegion="polite">{notice}</Text> : null}
-                <Text style={styles.muted}>{matches.length} productos</Text>
+                <Text style={styles.muted}>{matches.length
+                  ? (pageStart + 1) + "–" + (pageStart + pageProducts.length) + " de " + matches.length + " productos"
+                  : "0 productos"}</Text>
                 {!matches.length ? <Text style={styles.body}>{favoritesOnly && !favorites.size
                   ? "Marca la estrella de un producto para encontrarlo aquí." : "No encontramos coincidencias."}</Text> : null}
               </View>}
@@ -927,10 +1053,11 @@ export default function MarketScreen() {
                   const selected = selection?.has(name) && !added;
                   return (
                     <View style={[styles.row, selected && styles.selectedRow]} key={product.name}>
-                      <Text style={[styles.productIcon, added && styles.dimmed]}>{categories.find((category) => category.id === product.category)?.icon}</Text>
+                      <Text style={[styles.productIcon, added && styles.dimmed]}>{product.emoji}</Text>
                       <View style={[styles.rowBody, added && styles.dimmed]}>
                         <Text style={styles.itemName}>{product.name}</Text>
-                        <Text style={styles.muted}>{added ? "Ya está en la lista" : alias ? alias + " · " + product.unit : product.unit}</Text>
+                        <Text style={styles.muted}>{added ? "Ya está en la lista"
+                          : [alias ?? product.subcategory, product.defaultUnit].filter(Boolean).join(" · ")}</Text>
                       </View>
                       <Pressable accessibilityRole="button" accessibilityState={{ selected: favorite }}
                         accessibilityLabel={(favorite ? "Quitar de favoritos " : "Agregar a favoritos ") + product.name}
@@ -959,6 +1086,12 @@ export default function MarketScreen() {
                   );
               }}
             />
+            {lastCatalogPage > 0 ? <View style={styles.fixedBar}>
+              <View style={styles.actions}>
+                <View style={styles.flex}><Button label="Anterior" quiet disabled={page === 0} onPress={() => stepCatalogPage(-1)} /></View>
+                <View style={styles.flex}><Button label="Siguiente" quiet disabled={page === lastCatalogPage} onPress={() => stepCatalogPage(1)} /></View>
+              </View>
+            </View> : null}
             {selection ? <View style={styles.fixedBar}>
               {error ? <Text style={styles.error} accessibilityLiveRegion="polite">{error}</Text> : null}
               <Button label={"Agregar selección (" + selectedProducts.length + ")"} disabled={!canEdit || !selectedProducts.length}
@@ -977,6 +1110,29 @@ export default function MarketScreen() {
                 onSleep={editing ? () => { toggleSleep(editing); navigate(null); } : undefined}
                 onRemove={editing ? () => deleteItem(editing) : undefined} /> : null}
 
+              {panel === "cart" ? <>
+                <View style={[styles.members, { backgroundColor: tint.surface }]}>
+                  <Text style={styles.itemName}>{purchased.length} en el carrito · {pending.length} pendientes</Text>
+                  <Text style={styles.amount}>Total registrado · {formatTotal(paid)}</Text>
+                  {purchased.some((item) => itemPrice(item, "paid") === null)
+                    ? <Text style={styles.muted}>Hay productos sin precio registrado.</Text> : null}
+                </View>
+                {!purchased.length ? <Text style={styles.body}>Marca un producto en Modo compra para verlo aquí.</Text> : null}
+                {purchased.map((item) => {
+                  const price = itemPrice(item, "paid");
+                  const store = selectedShopPrice(item)?.store;
+                  return <View key={item.id} style={styles.members}>
+                    <View style={styles.cartItemHeader}>
+                      <Text style={[styles.itemName, styles.flex]}>{item.name}</Text>
+                      <Text style={styles.amount}>{price === null ? "—" : money(subtotal(item, price))}</Text>
+                    </View>
+                    <Text style={styles.muted}>{formatQuantity(item.quantity)} {item.unit}{store ? " · " + store : ""}</Text>
+                    {item.note ? <Text style={styles.body}>{item.note}</Text> : null}
+                    <Button label="Volver a pendientes" quiet disabled={!canEdit} onPress={() => togglePurchased(item)} />
+                  </View>;
+                })}
+              </> : null}
+
               {panel === "hidden" ? <>
                 <Text style={styles.body}>{sleeping.length
                   ? "Toca el ojo para volver a mostrar un producto. Todos regresan al cerrar el mercado."
@@ -984,6 +1140,16 @@ export default function MarketScreen() {
                 {sleeping.map(itemRow)}
               </> : null}
               {panel === "guide" ? <MarketGuide /> : null}
+
+              {panel === "budget" ? <>
+                <Text style={styles.body}>{list.name}</Text>
+                {canChangeBudget ? <>
+                  <Field label="Límite para esta compra ($)" value={budgetDraft} onChangeText={setBudgetDraft}
+                    keyboardType="decimal-pad" placeholder="Sin presupuesto" maxLength={18} />
+                  <Button label="Guardar presupuesto" onPress={saveBudget} />
+                </> : <Text style={styles.body}>Presupuesto: {formatTotal(budget)}</Text>}
+                {budgetDisplay}
+              </> : null}
 
               {panel === "export" ? <>
                 <Heading small>{list.name}</Heading>
@@ -1063,8 +1229,8 @@ export default function MarketScreen() {
 
               {panel === "manage" ? <>
                 {(!list.shared || owner) && !isDeleting ? <>
-                  <Field label="Nombre de la lista" value={newName} onChangeText={setNewName} maxLength={60} editable={!busy} />
-                  <Button label="Guardar nombre" onPress={() => { void renameList(); }} disabled={busy || newName.trim() === list.name} />
+                  <Field label="Nombre de la lista" value={newName} onChangeText={setNewName} maxLength={60} editable={!busy && !sharedOffline} />
+                  <Button label="Guardar nombre" onPress={() => { void renameList(); }} disabled={busy || sharedOffline || newName.trim() === list.name} />
                 </> : <Text style={styles.itemName}>{list.name}</Text>}
                 {!isDeleting ? <View style={styles.members}>
                   <Text style={styles.itemName}>Color de la lista · {tint.label}</Text>
@@ -1082,7 +1248,7 @@ export default function MarketScreen() {
                   </View>
                 </View> : null}
                 <Button label={list.shared && !owner ? "Quitar de este celular" : isDeleting ? "Terminar eliminación" : "Eliminar lista"}
-                  onPress={confirmDeleteList} quiet disabled={busy} />
+                  onPress={confirmDeleteList} quiet disabled={busy || (owner && sharedOffline)} />
                 {busy ? <ActivityIndicator color={color.accent} /> : null}
               </> : null}
 
@@ -1092,7 +1258,7 @@ export default function MarketScreen() {
                   <Text style={styles.body}>Estimado {formatTotal(estimated)} · Pagado {formatTotal(paid)}</Text>
                   <Field label="Nota del mercado" value={closingNote} onChangeText={setClosingNote}
                     maxLength={160} editable={!busy} placeholder="Opcional" multiline />
-                  <Button label="Cerrar mercado" onPress={confirmClose} disabled={busy} />
+                  <Button label="Cerrar mercado" onPress={confirmClose} disabled={busy || sharedOffline} />
                 </View> : <Text style={styles.body}>El mercado no está disponible para cerrar.</Text>}
                 {busy ? <ActivityIndicator color={color.accent} /> : null}
               </> : null}
@@ -1110,6 +1276,7 @@ export default function MarketScreen() {
                 ))}
               </> : null}
 
+              {panel === "sync" ? <Image source={art.share} resizeMode="contain" style={styles.shareMascot} accessible={false} /> : null}
               {panel === "sync" ? !cloud ? (
                 <View style={styles.group}>
                   <Heading small>Guardado en este celular</Heading>
@@ -1119,7 +1286,7 @@ export default function MarketScreen() {
                 <Heading small>{list.name}</Heading>
                 {list.shared ? <>
                   <Button label={refreshing ? "Actualizando…" : "Actualizar sincronización"} onPress={refreshList}
-                    quiet disabled={refreshing || busy || isDeleting} />
+                    quiet disabled={offline || refreshing || busy || isDeleting} />
                   {syncError || notice ? <Text accessibilityLiveRegion="polite" style={syncError ? styles.error : styles.muted}>{syncError || notice}</Text> : null}
                 </> : null}
                 {list.shared ? <View style={styles.members}>
@@ -1127,10 +1294,16 @@ export default function MarketScreen() {
                   {memberError ? <Text style={styles.error}>{memberError}</Text> : null}
                   {!members && !memberError ? <ActivityIndicator color={color.accent} /> : null}
                   {members?.map((member) => <View key={member.id} style={styles.member}>
-                    <Text style={styles.itemName}>
-                      {member.name ?? (member.self ? "Tú" : member.owner ? "Dueño de la lista" : "Participante " + member.id.slice(-4))}
-                    </Text>
-                    <Text style={styles.muted}>{member.owner ? "Dueño" : "Miembro"}{member.self && member.name ? " · Tú" : ""}</Text>
+                    <View style={styles.flex}>
+                      <Text style={styles.itemName}>
+                        {member.name ?? (member.self ? "Tú" : member.owner ? "Dueño de la lista" : "Participante " + member.id.slice(-4))}
+                      </Text>
+                      <Text style={styles.muted}>{member.owner ? "Dueño" : "Miembro"}{member.self && member.name ? " · Tú" : ""}</Text>
+                    </View>
+                    {owner && !member.owner ? <Pressable accessibilityRole="button" accessibilityLabel={"Quitar a " + (member.name ?? "este miembro")}
+                      style={[styles.removeAction, offline && styles.dimmed]} disabled={busy || offline} onPress={() => confirmRemoveMember(member)}>
+                      <Trash />
+                    </Pressable> : null}
                   </View>)}
                 </View> : null}
                 <Text style={styles.body}>Las invitaciones duran 24 horas y cada código admite una incorporación.</Text>
@@ -1139,17 +1312,19 @@ export default function MarketScreen() {
                   <Button label="Enviar código" onPress={() => {
                     if (list.invitation) void Share.share({ message: list.invitation }).catch(() => setError("Selecciona y copia el código para compartirlo."));
                   }} disabled={busy} />
-                  <Button label="Revocar código" onPress={() => { void sync("revoke"); }} disabled={busy} quiet />
+                  <Button label="Revocar código" onPress={() => { void sync("revoke"); }} disabled={busy || offline} quiet />
                 </> : (!list.shared || list.owner) ? <>
-                  <Button label="Generar invitación" onPress={() => { void sync("invite"); }} disabled={busy || !canEdit} />
+                  <Button label="Generar invitación" onPress={() => { void sync("invite"); }} disabled={busy || offline || !canEdit} />
                   {!list.shared ? <Text style={styles.muted}>La lista y sus productos se guardarán en Firebase al crear la invitación.</Text> : null}
                 </> : null}
                 {hasListSpace ? <>
-                  <Field label="Código de otra lista" value={joinCode} onChangeText={setJoinCode} autoCapitalize="none" autoCorrect={false} />
-                  <Button label="Unirme a una lista" onPress={() => { void sync("join"); }} disabled={busy} quiet />
+                  <Field label="Código de otra lista" value={joinCode} onChangeText={setJoinCode} autoCapitalize="none" autoCorrect={false} editable={!offline} />
+                  <Button label="Unirme a una lista" onPress={() => { void sync("join"); }} disabled={busy || offline} quiet />
                 </> : null}
                 {busy ? <ActivityIndicator color={color.accent} /> : null}
               </> : null}
+              {panelMascot ? <Image source={panelMascot} resizeMode="contain" accessible={false}
+                style={[styles.panelMascot, panel === "export" && styles.mirrorMascot]} /> : null}
             </ScrollView>}
           </KeyboardAvoidingView>
         </SafeAreaView>
@@ -1160,15 +1335,27 @@ export default function MarketScreen() {
 }
 
 const styles = StyleSheet.create({
+  connectionHeader: { width: "100%", maxWidth: 510, alignSelf: "center", paddingHorizontal: 12, paddingVertical: 3 },
+  heroConnection: { paddingHorizontal: 10, paddingBottom: 5 },
   shopHeader: { width: "100%", maxWidth: 510, alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 8,
     paddingHorizontal: 10, paddingVertical: 5, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.divider },
   shopAction: { width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 12 },
   shopAdd: { borderWidth: 1, borderColor: color.divider },
   shopSymbol: { fontSize: 30, fontWeight: "600", includeFontPadding: false },
   shopTitle: { color: color.text, fontWeight: "700", fontSize: 18 },
-  shopPage: { width: "100%", maxWidth: 510, paddingHorizontal: 12, paddingTop: 4, paddingBottom: 16, gap: 8 },
+  shopStage: { flex: 1, width: "100%", maxWidth: 510, alignSelf: "center" },
+  shopPage: { width: "100%", paddingHorizontal: 12, paddingTop: 4, paddingBottom: 76, gap: 8 },
+  cartButton: { position: "absolute", bottom: 10, right: 12, flexDirection: "row", alignItems: "center", justifyContent: "center",
+    gap: 5, minWidth: 60, minHeight: 48, paddingHorizontal: 11, borderRadius: 24, elevation: 4 },
+  cartIcon: { width: 26, height: 26 },
+  cartCount: { fontSize: 15, fontWeight: "800", color: color.background },
+  cartItemHeader: { flexDirection: "row", alignItems: "baseline", gap: 8 },
   shopGroup: { borderRadius: 10, overflow: "hidden", backgroundColor: color.surface },
-  shopCategory: { fontSize: 13, fontWeight: "700", paddingHorizontal: 9, paddingVertical: 5 },
+  shopCategory: { fontSize: 13, fontWeight: "700", flexShrink: 1 },
+  shopCategoryRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, minHeight: 35, paddingHorizontal: 10 },
+  categoryRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, minHeight: 38, paddingHorizontal: 6 },
+  budgetSummary: { paddingHorizontal: 8, gap: 2 },
+  closeMark: { fontSize: 30, fontWeight: "600", includeFontPadding: false },
   shopRow: { flexDirection: "row", alignItems: "center", minHeight: 44, gap: 8, paddingHorizontal: 9, paddingVertical: 4,
     borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.divider },
   shopCheck: { width: 18, height: 18, borderWidth: 1.5, borderRadius: 5 },
@@ -1181,7 +1368,7 @@ const styles = StyleSheet.create({
   scroll: { flexGrow: 1, alignItems: "center" },
   page: { width: "100%", maxWidth: 510, paddingHorizontal: 12, paddingTop: 6, paddingBottom: 24, gap: 8 },
   headerButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 12 },
-  headerArt: { width: 28, height: 28 },
+  headerArt: { width: 35, height: 35 },
   helpAction: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   helpCircle: { width: 25, height: 25, borderWidth: 1, borderRadius: 13, alignItems: "center", justifyContent: "center" },
   helpMark: { fontSize: 15, fontWeight: "700", includeFontPadding: false },
@@ -1222,7 +1409,8 @@ const styles = StyleSheet.create({
   stepSign: { fontSize: 18, color: color.accent, fontWeight: "700" },
   quantityValue: { color: color.text, fontSize: 13, paddingHorizontal: 3 },
   storeLabel: { flex: 1 },
-  removeAction: { width: 40, minHeight: 38, alignItems: "center", justifyContent: "center" },
+  removeAction: { width: 44, height: 40, alignSelf: "center", alignItems: "center", justifyContent: "center",
+    backgroundColor: "#38201F", borderRadius: 9 },
   fixedBar: { paddingHorizontal: 12, paddingVertical: 7, width: "100%", maxWidth: 510, alignSelf: "center", backgroundColor: color.background, borderTopWidth: 1, borderColor: color.divider, gap: 6 },
   undoBar: { flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 5 },
   selectedRow: { borderColor: color.accent },
@@ -1259,6 +1447,9 @@ const styles = StyleSheet.create({
   star: { color: color.accent, fontSize: 24 },
   dimmed: { opacity: 0.53 },
   members: { gap: 10, backgroundColor: color.surface, borderRadius: 15, padding: 13 },
-  member: { gap: 4, borderBottomWidth: 1, borderBottomColor: color.divider, paddingBottom: 7 },
+  member: { flexDirection: "row", alignItems: "center", gap: 8, borderBottomWidth: 1, borderBottomColor: color.divider, paddingBottom: 7 },
+  panelMascot: { width: 126, height: 126, alignSelf: "flex-start", marginTop: 2 },
+  mirrorMascot: { transform: [{ scaleX: -1 }] },
+  shareMascot: { width: 145, height: 145, alignSelf: "center" },
   code: { color: color.accent, backgroundColor: color.surface, borderColor: color.divider, borderWidth: 1, borderRadius: 12, padding: 13, fontSize: 17 },
 });

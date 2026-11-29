@@ -11,7 +11,7 @@ let authentication: Promise<string> | undefined;
 
 export async function readCatalog() {
   await uid();
-  const snapshot = await getDocFromServer(doc(getFirestore(), "catalog", "v2"));
+  const snapshot = await getDocFromServer(doc(getFirestore(), "catalog", "v4"));
   const products = parseCatalog(snapshot.data()?.products);
   if (!products) throw new Error("El catálogo de Firebase no tiene un formato válido.");
   return products;
@@ -51,7 +51,7 @@ export async function invite(list: List, name: string): Promise<{ id: string; co
       const current = await transaction.get(listRef);
       if (current.data()?.owner !== owner || current.data()?.deleted) throw new Error("La lista ya no se puede compartir.");
     } else {
-      transaction.set(listRef, { owner, name: list.name, ownerName: name });
+      transaction.set(listRef, { owner, name: list.name, ownerName: name, budget: list.budget ?? null });
       list.items.forEach(({ id, ...item }) => {
         transaction.set(doc(db, "lists", listRef.id, "items", id), item);
       });
@@ -76,12 +76,12 @@ export async function join(rawCode: string, name: string): Promise<List> {
     const data = (await transaction.get(inviteRef)).data();
     if (!data || data.expiresAt <= Date.now()) throw new Error("La invitación ya venció o fue revocada.");
     const listId = data.listId as string;
-    if (data.owner === user || data.usedBy === user) return listId;
-    if (data.usedBy !== null) throw new Error("Esta invitación ya se usó.");
+    if (data.owner === user) return listId;
     const member = doc(db, "lists", listId, "members", user);
     // A server read confirms existing membership without replacing its original grant.
     const existing = await transaction.get(member);
     if (existing.exists()) return listId;
+    if (data.usedBy !== null) throw new Error("Esta invitación ya se usó. Pide un código nuevo.");
     transaction.set(member, { invite: code, displayName: name });
     transaction.update(inviteRef, { usedBy: user });
     return listId;
@@ -91,6 +91,7 @@ export async function join(rawCode: string, name: string): Promise<List> {
   if (!data || data.deleted) throw new Error("Esta lista se eliminó.");
   return {
     id, name: String(data?.name ?? "Lista compartida"), items: [], shared: true,
+    budget: typeof data.budget === "number" ? data.budget : null,
     ...(data?.owner === user ? { owner: true as const } : {}),
   };
 }
@@ -103,6 +104,21 @@ export async function revoke(code: string) {
 export async function renameList(id: string, name: string) {
   await uid();
   await updateDoc(doc(getFirestore(), "lists", id), { name });
+}
+
+export async function setBudget(id: string, budget: number | null) {
+  await uid();
+  await updateDoc(doc(getFirestore(), "lists", id), { budget });
+}
+
+export async function removeMember(id: string, memberId: string) {
+  const user = await uid();
+  if (user === memberId) throw new Error("El dueño no puede quitarse de su lista.");
+  const db = getFirestore();
+  const member = doc(db, "lists", id, "members", memberId);
+  await runTransaction(db, async (transaction) => {
+    if ((await transaction.get(member)).exists()) transaction.delete(member);
+  });
 }
 
 export async function deleteList(id: string) {
@@ -138,12 +154,13 @@ export async function deleteList(id: string) {
 
 export async function subscribe(
   id: string,
-  onName: (name: string, cached: boolean) => void,
+  owner: boolean,
+  onMetadata: (name: string, budget: number | null, cached: boolean) => void,
   onItems: (items: Item[], cached: boolean, pending: boolean) => void,
   onDeleted: (stillExists: boolean) => void,
   onError: (error: unknown) => void,
 ) {
-  await uid();
+  const user = await uid();
   const listRef = doc(getFirestore(), "lists", id);
   let deleted = false;
   const stopList = onSnapshot(listRef, { includeMetadataChanges: true }, (snapshot) => {
@@ -155,8 +172,19 @@ export async function subscribe(
       return;
     }
     const name = data?.name;
-    if (typeof name === "string") onName(name, snapshot.metadata.fromCache);
-  }, onError);
+    if (typeof name === "string") onMetadata(name, typeof data?.budget === "number" ? data.budget : null, snapshot.metadata.fromCache);
+  }, (error) => {
+    if (owner || !("code" in error) || !String(error.code).endsWith("permission-denied")) {
+      onError(error);
+      return;
+    }
+    void getDocFromServer(doc(collection(listRef, "members"), user)).then((membership) => {
+      if (membership.exists()) { onError(error); return; }
+      deleted = true;
+      stopItems();
+      onDeleted(false);
+    }).catch(() => onError(error));
+  });
   const stopItems = onSnapshot(collection(listRef, "items"), { includeMetadataChanges: true }, (snapshot) => {
     const items = snapshot.docs.map((item) => ({ ...item.data(), id: item.id }) as Item);
     items.sort((left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id));
@@ -244,7 +272,7 @@ export async function closeMarket(listId: string, note: string) {
     const current = (await transaction.get(listRef)).data();
     if ((current?.round ?? 0) !== round) throw new Error("Este mercado ya se cerró en otro celular.");
     transaction.set(doc(db, "lists", listId, "history", String(round)), record);
-    transaction.update(listRef, { round: round + 1 });
+    transaction.update(listRef, { round: round + 1, budget: null });
     for (const item of items) {
       if (item.checked || item.asleep || item.paid !== null) {
         transaction.update(doc(db, "lists", listId, "items", item.id), nextMarket);
